@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Виселица — HTML + JS</title>
+<style>
+  :root{
+    --bg:#f7f7fb;
+    --card:#ffffff;
+    --accent:#2b6cb0;
+    --muted:#666;
+  }
+  body{
+    font-family: Inter, "Segoe UI", Roboto, Arial, sans-serif;
+    background: linear-gradient(180deg, #eef2ff 0%, var(--bg) 100%);
+    margin:0;
+    padding:20px;
+    display:flex;
+    align-items:flex-start;
+    justify-content:center;
+    min-height:100vh;
+  }
+  .container{
+    width:980px;
+    max-width:98%;
+    background:var(--card);
+    border-radius:12px;
+    box-shadow:0 10px 30px rgba(20,30,60,0.08);
+    padding:20px;
+    display:grid;
+    grid-template-columns: 420px 1fr;
+    gap:18px;
+    align-items:start;
+  }
+
+  h1{ margin:0 0 6px 0; font-size:20px; color:var(--accent); }
+  p.lead{ margin:0 0 12px 0; color:var(--muted); }
+
+  /* Canvas area */
+  .left{
+    display:flex;
+    flex-direction:column;
+    gap:12px;
+    align-items:center;
+  }
+  canvas{ background: #fff; border-radius:8px; box-shadow:0 6px 18px rgba(20,30,60,0.06); }
+
+  /* Word display */
+  .word{
+    font-size:36px;
+    letter-spacing:8px;
+    margin-top:6px;
+    user-select:none;
+  }
+  .word .letter{ display:inline-block; width:34px; text-align:center; border-bottom:3px solid #ddd; padding:2px 0; }
+
+  /* Keyboard */
+  .kbd{
+    display:flex;
+    flex-wrap:wrap;
+    gap:8px;
+    margin-top:12px;
+  }
+  .kbd button{
+    min-width:40px;
+    height:40px;
+    border-radius:8px;
+    border:1px solid #e2e8f0;
+    background:white;
+    cursor:pointer;
+    font-weight:600;
+    box-shadow:0 2px 6px rgba(20,30,60,0.03);
+  }
+  .kbd button.used{ opacity:0.45; cursor:default; }
+  .kbd button.wrong{ background:#ffecec; border-color:#f5c6cb; color:#9a1a1a; }
+  .kbd button.right{ background:#e6ffef; border-color:#bce7c7; color:#0b6a3b; }
+
+  /* Status & controls */
+  .status{ display:flex; gap:12px; align-items:center; margin-top:12px; flex-wrap:wrap; }
+  .btn{
+    padding:8px 12px;
+    background:var(--accent);
+    color:white;
+    border:none;
+    border-radius:8px;
+    cursor:pointer;
+    font-weight:600;
+  }
+  .muted{ color:var(--muted); font-size:14px; }
+
+  .info{
+    padding:12px;
+    background:#fbfcff;
+    border-radius:8px;
+    border:1px solid #eef2ff;
+  }
+
+  .footer{
+    margin-top:10px;
+    font-size:13px;
+    color:var(--muted);
+  }
+
+  max-width:860px{
+    .container{ grid-template-columns: 1fr; }
+    .left{ order:2; }
+  }
+</style>
+</head>
+<body>
+  <div class="container" role="main">
+    <div class="left" aria-live="polite">
+      <h1>Виселица</h1>
+      <p class="lead">Угадай слово по буквам. Нажми клавиши на экране или используй клавиатуру.</p>
+
+      <canvas id="stage" width="380" height="320" aria-hidden="true"></canvas>
+
+      <div class="word" id="word" aria-label="Загадочное слово"></div>
+
+      <div class="status">
+        <div class="info">
+          <div>Ошибки: <span id="wrongCount">0</span> / <span id="maxWrong">6</span></div>
+          <div class="footer">Угадывай буквами русского алфавита.</div>
+        </div>
+
+        <div style="margin-left:auto">
+          <button id="hintBtn" class="btn" style="background:#f6ad55">Подсказка</button>
+          <button id="resetBtn" class="btn">Новая игра</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="right">
+      <div style="display:flex; align-items:center; justify-content:space-between">
+        <div>
+          <strong>Использованные буквы:</strong>
+          <div id="usedLetters" style="margin-top:6px; color:var(--muted)"></div>
+        </div>
+
+        <div style="text-align:right">
+          <div class="muted">Советы</div>
+          <div style="margin-top:6px">Нажми <kbd>Enter</kbd> — начать новую игру. Нажми букву — сделать ход.</div>
+        </div>
+      </div>
+
+      <div style="margin-top:14px">
+        <div class="kbd" id="keyboard" aria-label="Экранная клавиатура"></div>
+      </div>
+
+      <div class="footer" style="margin-top:18px">
+        Слова на русском. Проект простой — можешь
+
+
+ь словарём или уровнем сложности.
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  // --- Настройки ---
+  const MAX_WRONG = 6;
+  const WORDS = [
+    "программа","елка","компьютер","самолёт","кошка","фонарь","путешествие",
+    "книга","телефон","река","звезда","музыка","интернет","пицца",
+    "велосипед","мастерская","картина","работа","школа","дружба",
+    "счастье","облако","город","сад","замок","море","песня","время","погода"
+  ];
+
+  // Русская клавиатура (33 буквы)
+  const RUS = "йцукенгшщзхъфывапролджэячсмитьбюё".split('');
+
+  // --- DOM ---
+  const canvas = document.getElementById("stage");
+  const ctx = canvas.getContext("2d");
+  const wordDiv = document.getElementById("word");
+  const keyboardDiv = document.getElementById("keyboard");
+  const wrongCountSpan = document.getElementById("wrongCount");
+  const maxWrongSpan = document.getElementById("maxWrong");
+  const usedLettersDiv = document.getElementById("usedLetters");
+  const resetBtn = document.getElementById("resetBtn");
+  const hintBtn = document.getElementById("hintBtn");
+
+  maxWrongSpan.textContent = MAX_WRONG;
+
+  // --- Состояние игры ---
+  let secret = "";
+  let revealed = []; // массив булев: угадана ли буква в позиции
+  let used = new Set();
+  let wrong = 0;
+  let gameOver = false;
+
+  function chooseWord(){
+    const idx = Math.floor(Math.random() * WORDS.length);
+    return WORDS[idx].toLowerCase();
+  }
+
+  function startGame(){
+    secret = chooseWord();
+    revealed = Array(secret.length).fill(false);
+    used.clear();
+    wrong = 0;
+    gameOver = false;
+    wrongCountSpan.textContent = wrong;
+    usedLettersDiv.textContent = "";
+    renderKeyboard();
+    renderWord();
+    clearCanvas();
+    drawGallows();
+  }
+
+  // --- Rendering word ---
+  function renderWord(){
+    wordDiv.innerHTML = "";
+    for(let i=0;i<secret.length;i++){
+      const ch = secret[i];
+      const span = document.createElement("span");
+      span.className = "letter";
+      span.textContent = (revealed[i] || ch === "-" || ch === " ") ? ch : "";
+      wordDiv.appendChild(span);
+    }
+  }
+
+  // --- Keyboard UI ---
+  function renderKeyboard(){
+    keyboardDiv.innerHTML = "";
+    RUS.forEach(letter => {
+      const btn = document.createElement("button");
+      btn.textContent = letter.toUpperCase();
+      btn.dataset.letter = letter;
+      btn.addEventListener("click", () => handleGuess(letter));
+      if (used.has(letter)) btn.classList.add("used");
+      keyboardDiv.appendChild(btn);
+    });
+  }
+
+  function updateUsedUI(letter, correct){
+    const buttons = keyboardDiv.querySelectorAll("button");
+    buttons.forEach(b => {
+      if (b.dataset.letter === letter){
+        b.classList.add("used");
+        if (correct) b.classList.add("right"); else b.classList.add("wrong");
+      }
+    });
+    usedLettersDiv.textContent = Array.from(used).map(l => l.toUpperCase()).join(" ");
+  }
+
+  // --- Game logic ---
+  function handleGuess(letter){
+    if (gameOver) return;
+    letter = letter.toLowerCase();
+    if (used.has(letter)) return;
+    used.add(letter);
+
+    // Check if letter in secret
+    let found = false;
+    for (let i=0;i<secret.length;i++){
+      if (secret[i] === letter){
+        revealed[i] = true;
+        found = true;
+      }
+    }
+    if (found){
+      updateUsedUI(letter, true);
+      renderWord();
+      checkWin();
+    } else {
+      wrong++;
+      wrongCountSpan.textContent = wrong;
+      updateUsedUI(letter, false);
+      drawHangman(wrong);
+      checkLose();
+    }
+  }
+
+  function checkWin(){
+    if (revealed.every((v,i) => v || secret[i] === " " || secret[i] === "-")){
+      gameOver = true;
+      setTimeout(() => alert("Поздравляю! Ты выиграл! Слово: " + secret.toUpperCase()), 70);
+    }
+  }
+
+  function checkLose(){
+    if (wrong >= MAX_WRONG){
+      gameOver = true;
+      // Reveal all letters
+      for (let i=0;i<revealed.length;i++) revealed[i] = true;
+      renderWord();
+      setTimeout(() => alert("Проигрыш. Слово: " + secret.toUpperCase()), 70);
+    }
+  }
+
+  // --- Keyboard support (физическая клавиатура) ---
+  window.addEventListener("keydown", (e) => {
+
+
+if (e.key === "Enter"){
+      startGame();
+      return;
+    }
+    // Normalize russian letters: convert to lower and check if in RUS
+    let key = e.key.toLowerCase();
+    // For users with latin keyboard, allow translit? we won't implement translit here.
+    if (key.length === 1 && RUS.includes(key)) {
+      handleGuess(key);
+    }
+  });
+
+  // --- Canvas drawing (gallows + man) ---
+  function clearCanvas(){
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+  }
+
+  function drawGallows(){
+    // draw static gallows
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = "#333";
+    // base
+    ctx.beginPath();
+    ctx.moveTo(30,300);
+    ctx.lineTo(220,300);
+    ctx.stroke();
+    // vertical post
+    ctx.beginPath();
+    ctx.moveTo(80,300);
+    ctx.lineTo(80,30);
+    ctx.stroke();
+    // beam
+    ctx.beginPath();
+    ctx.moveTo(80,30);
+    ctx.lineTo(200,30);
+    ctx.stroke();
+    // rope
+    ctx.beginPath();
+    ctx.moveTo(200,30);
+    ctx.lineTo(200,70);
+    ctx.stroke();
+  }
+
+  function drawHangman(step){
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = "#222";
+    ctx.fillStyle = "#222";
+    switch(step){
+      case 1: // head
+        ctx.beginPath();
+        ctx.arc(200,100,26,0,Math.PI*2);
+        ctx.stroke();
+        break;
+      case 2: // body
+        ctx.beginPath();
+        ctx.moveTo(200,126);
+        ctx.lineTo(200,200);
+        ctx.stroke();
+        break;
+      case 3: // left arm
+        ctx.beginPath();
+        ctx.moveTo(200,140);
+        ctx.lineTo(170,170);
+        ctx.stroke();
+        break;
+      case 4: // right arm
+        ctx.beginPath();
+        ctx.moveTo(200,140);
+        ctx.lineTo(230,170);
+        ctx.stroke();
+        break;
+      case 5: // left leg
+        ctx.beginPath();
+        ctx.moveTo(200,200);
+        ctx.lineTo(175,246);
+        ctx.stroke();
+        break;
+      case 6: // right leg + face
+        ctx.beginPath();
+        ctx.moveTo(200,200);
+        ctx.lineTo(225,246);
+        ctx.stroke();
+        // eyes (dead)
+        ctx.beginPath();
+        ctx.moveTo(192,95); ctx.lineTo(198,101);
+        ctx.moveTo(198,95); ctx.lineTo(192,101);
+        ctx.moveTo(202,95); ctx.lineTo(208,101);
+        ctx.moveTo(208,95); ctx.lineTo(202,101);
+        ctx.stroke();
+        // mouth
+        ctx.beginPath();
+        ctx.moveTo(190,116); ctx.lineTo(210,116);
+        ctx.stroke();
+        break;
+      default:
+        // draw progressively previous parts
+        // we want to be able to draw up to 'step' parts (in case of skipping)
+        // so we clear and re-draw gallows then call drawHangman for each i <= step
+        clearCanvas();
+        drawGallows();
+        for (let i=1;i<=step && i<=6;i++){
+          drawHangman(i);
+        }
+    }
+  }
+
+  // --- Hint button: покажем одну незаданную букву ---
+  hintBtn.addEventListener("click", () => {
+    if (gameOver) return;
+    // find unrevealed letters
+    const unrevealed = [];
+    for (let i=0;i<secret.length;i++){
+      if (!revealed[i] && secret[i] !== " " && secret[i] !== "-") unrevealed.push(secret[i]);
+    }
+    if (unrevealed.length === 0) return;
+    // reveal random unrevealed
+    const hintLetter = unrevealed[Math.floor(Math.random()*unrevealed.length)];
+    handleGuess(hintLetter);
+  });
+
+  // Reset
+  resetBtn.addEventListener("click", startGame);
+
+  // Start first game
+  startGame();
+
+  // Accessibility: announce canvas drawing changes (simple)
+  const liveRegion = document.createElement("div");
+  liveRegion.setAttribute("aria-live","polite");
+  liveRegion.style.position="absolute"; liveRegion.style.left="-9999px";
+  document.body.appendChild(liveRegion);
+
+  // Hook into wrong count to update live region
+  const originalDraw = drawHangman;
+  // (we won't overwrite; instead update live region when wrong changes)
+  const wrongObserver = new MutationObserver(() => {});
+  // simple wrapper: update live text on wrongCount change using setInterval (lightweight)
+  let prevWrong = wrong;
+  setInterval(() => {
+    if (prevWrong !== wrong){
+      prevWrong = wrong;
+      liveRegion.textContent = `Ошибки ${wrong} из ${MAX_WRONG}`;
+    }
+  }, 200);
+
+})();
+
+
+</script>
+</body>
+</html>
